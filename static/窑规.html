@@ -36,24 +36,123 @@ async function boot() {
   await ensureAuth();
   const app = document.getElementById("app");
   const msg = el("p");
-  const box = el("div");
-  async function reload() {
-    const rows = await api("/api/窑规");
-    box.innerHTML="";
-    box.append(table(["键","值","说明","操作"], rows.map((r)=>[
-      r.键, r.值, r.说明,
-      el("button",{className:"btn", text:"改值", onclick: async ()=>{
-        const v = prompt("新值", r.值);
-        if (v==null) return;
-        try{
-          await api("/api/窑规",{method:"POST", body: JSON.stringify({ 键: r.键, 值: v })});
-          msg.className="okmsg"; msg.textContent="已更新"; reload();
-        }catch(e){ msg.className="err"; msg.textContent=e.message; }
-      }})
-    ])));
+  const 硬度键 = "最低硬度";
+
+  async function 改值(r) {
+    const v = prompt("新值", r.值);
+    if (v == null) return;
+    try {
+      if (r.键 === 硬度键) {
+        // 写口甲：最低硬度带快照版本走互斥坑，裸改禁用
+        await api("/api/窑规/硬度", {
+          method: "POST",
+          body: JSON.stringify({ 键: r.键, 值: v, 依据版本: r.版本, 改者: "窑长" }),
+        });
+        msg.className = "okmsg"; msg.textContent = "硬度改写成功（正式簿已推进版本）";
+      } else {
+        await api("/api/窑规", { method: "POST", body: JSON.stringify({ 键: r.键, 值: v }) });
+        msg.className = "okmsg"; msg.textContent = "已更新";
+      }
+      await reload();
+    } catch (e) {
+      msg.className = "err";
+      if (e.status === 409 && e.data && e.data.争用) {
+        msg.textContent = `争用落败：${e.data.错误}（败影已入匣册 ${e.data.匣册编号}，未入正式簿）`;
+      } else {
+        msg.textContent = e.message;
+      }
+      await reload();
+    }
   }
-  app.innerHTML="";
-  app.append(el("h2",{text:"窑规门槛"}), el("p",{className:"hint", text:"峰值、色差、硬度、窑位互斥、旁路禁贯验等开关。"}), msg, box);
+
+  const 正式卡 = el("div");
+  const 争用卡 = el("div");
+  const 匣册卡 = el("div");
+  const 败绩卡 = el("div");
+
+  async function reload() {
+    const [rows, 痕, 匣, 败绩] = await Promise.all([
+      api("/api/窑规"), api("/api/窑规/争用痕"), api("/api/窑规/匣册"), api("/api/说明败绩"),
+    ]);
+
+    // 卡一：正式簿（只含正式行，匣册不并入），版本列可见
+    正式卡.innerHTML = "";
+    正式卡.append(table(
+      ["键", "值", "版本", "说明", "改者", "操作"],
+      rows.map((r) => [
+        r.键, r.值, String(r.版本 ?? 1), r.说明, r.改者 || "—",
+        el("button", {
+          className: "btn",
+          text: r.键 === 硬度键 ? "改硬度(带版本)" : "改值",
+          onclick: () => 改值(r),
+        }),
+      ]),
+    ));
+
+    // 卡二：争用痕，可分查；落败一律红
+    争用卡.innerHTML = "";
+    if (!痕.length) {
+      争用卡.append(el("p", { className: "hint", text: "暂无争用痕。" }));
+    } else {
+      争用卡.append(table(
+        ["痕编号", "动作", "匣册编号", "改者", "求值", "结果", "时间"],
+        痕.map((r) => [
+          String(r.痕编号), r.动作, r.匣册编号, r.改者 || "—", r.求值 || "—",
+          el("span", { className: "chip bad", text: r.结果 }), r.发生于,
+        ]),
+      ));
+    }
+
+    // 卡三：改硬匣册（旁路轨），落库=否红标，禁与正式列表合并
+    匣册卡.innerHTML = "";
+    if (!匣.length) {
+      匣册卡.append(el("p", { className: "hint", text: "匣册暂无败改影。" }));
+    } else {
+      匣册卡.append(table(
+        ["匣册编号", "键", "原值", "求值", "改者", "依据版本", "状态", "落库", "时间"],
+        匣.map((r) => [
+          r.编号, r.键, r.原值, r.求值, r.改者 || "—", String(r.依据版本),
+          el("span", { className: "chip bad", text: r.状态 }),
+          el("span", { className: "chip bad", text: r.落库 ? "是" : "否·未入正式簿" }),
+          r.发生于,
+        ]),
+      ));
+    }
+
+    // 说明败绩区：只陈列如实败绩
+    败绩卡.innerHTML = "";
+    if (!败绩.length) {
+      败绩卡.append(el("p", { className: "hint", text: "说明败绩区暂无条目。" }));
+    } else {
+      const ul = el("ul");
+      败绩.forEach((t) => ul.append(el("li", { text: t })));
+      败绩卡.append(ul);
+    }
+  }
+
+  app.innerHTML = "";
+  app.append(
+    el("h2", { text: "窑规门槛" }),
+    el("p", { className: "hint", text: "最低硬度与贯验门槛同键；双改走快照版本互斥坑，败改影只入匣册、不并正式簿。" }),
+    el("div", { className: "row" }, [
+      el("button", {
+        className: "btn primary", text: "夹具·双席抢改最低硬度",
+        onclick: async () => {
+          try {
+            const r = await api("/api/夹具/硬度双改", { method: "POST", body: "{}" });
+            msg.className = "okmsg";
+            msg.textContent = `夹具争用：胜席=${r.胜席} 败席=${r.败席} 正式现值=${r.正式现值}（败绩见匣册卡）`;
+          } catch (e) { msg.className = "err"; msg.textContent = e.message; }
+          await reload();
+        },
+      }),
+    ]),
+    msg,
+    el("h3", { text: "正式簿 · 窑规列表（详情卡片）" }), 正式卡,
+    el("h3", { text: "争用痕（可分查）" }), 争用卡,
+    el("h3", { text: "改硬匣册 · 旁路账册（败改影，禁合并）" }), 匣册卡,
+    el("h3", { text: "说明败绩区" }), 败绩卡,
+  );
   await reload();
 }
 boot().catch((e)=>{document.getElementById("app").textContent=e.message;});

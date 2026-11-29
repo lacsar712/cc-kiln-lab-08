@@ -38,6 +38,7 @@ async function boot() {
   const [水位, 近痕, 说明] = await Promise.all([
     api("/api/水位"), api("/api/近痕"), api("/api/说明"),
   ]);
+  const 争用痕 = 近痕.filter((r) => r.动作 === "硬度争用落败");
   app.innerHTML = "";
   app.append(
     el("section", { className: "grid" }, [
@@ -51,6 +52,17 @@ async function boot() {
     el("p", { className: "hint", text: `${说明.产品} · ${说明.领域}/${说明.子方向} · ${说明.主链}` }),
     el("h2", { text: "窑位占用" }),
     table(["窑位", "批数"], (水位.窑位占用 || []).map((r) => [r.窑位, String(r.数)])),
+    el("h2", { text: "硬度争用痕" }),
+    el("p", {
+      className: "hint",
+      text: 争用痕.length
+        ? `累计 ${争用痕.length} 条争用落败痕（败改影在窑规页/旁路匣页匣册可分查，未入正式簿）`
+        : "暂无硬度争用痕。",
+    }),
+    争用痕.length ? table(
+      ["动作", "对象", "详情", "时间"],
+      争用痕.map((r) => [r.动作, r.对象, r.详情, r.发生于]),
+    ) : el("span"),
     el("h2", { text: "近痕" }),
     table(["动作", "对象", "详情", "时间"], 近痕.map((r) => [r.动作, r.对象, r.详情, r.发生于])),
   );

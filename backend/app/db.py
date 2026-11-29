@@ -12,9 +12,28 @@ from pathlib import Path
 
 def 连接() -> sqlite3.Connection:
     数据目录.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(库路径)
+    # check_same_thread=False：双会话（线程）各开连接抢写同一硬度坑
+    conn = sqlite3.connect(库路径, timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 15000")
+    return conn
+
+
+def 互斥连接() -> sqlite3.Connection:
+    """自动提交模式连接，供显式 BEGIN IMMEDIATE/COMMIT 管理互斥坑。
+
+    普通服务仍用 连接() 的默认事务语义，保证多语句写操作的原子性。
+    """
+    数据目录.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(
+        库路径, timeout=15, check_same_thread=False, isolation_level=None
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 15000")
     return conn
 
 
@@ -88,6 +107,29 @@ CREATE TABLE IF NOT EXISTS 操作痕 (
   动作 TEXT NOT NULL,
   对象 TEXT NOT NULL,
   详情 TEXT NOT NULL,
+  发生于 TEXT NOT NULL
+);
+-- kiln-08 硬度改写互斥：正式轨的版本快照（CAS 乐观锁）
+CREATE TABLE IF NOT EXISTS 窑规快照 (
+  键 TEXT PRIMARY KEY,
+  现值 TEXT NOT NULL,
+  版本 INTEGER NOT NULL DEFAULT 1,
+  改者 TEXT NOT NULL DEFAULT '',
+  改于 TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY (键) REFERENCES 窑规(键)
+);
+-- kiln-08 匣钵旁路账册：败改影独立归档，禁与正式簿合并
+CREATE TABLE IF NOT EXISTS 改硬匣册 (
+  编号 TEXT PRIMARY KEY,
+  键 TEXT NOT NULL,
+  原值 TEXT NOT NULL,
+  求值 TEXT NOT NULL,
+  改者 TEXT NOT NULL,
+  依据版本 INTEGER NOT NULL,
+  结果 TEXT NOT NULL,
+  状态 TEXT NOT NULL,
+  落库 INTEGER NOT NULL DEFAULT 0,
+  匣册编号 TEXT NOT NULL,
   发生于 TEXT NOT NULL
 );
 """

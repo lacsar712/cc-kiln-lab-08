@@ -1,6 +1,9 @@
 """产品说明与领域边界。"""
 from __future__ import annotations
 
+from app.db import 初始化库
+from app.services import 硬度互斥 as 互斥服
+
 
 def 文案() -> dict:
     return {
@@ -16,3 +19,15 @@ def 文案() -> dict:
         ],
         "登录": "admin / 123456",
     }
+
+
+def 败绩区() -> list[str]:
+    """硬度双改争用败绩：如实陈列落败、未入正式簿，禁止粉饰为已落库。"""
+    初始化库()
+    条 = []
+    for 影 in 互斥服.匣册列表():
+        条.append(
+            f"{影['改者']} 改 {影['键']} {影['原值']}→{影['求值']} "
+            f"争用落败，未入正式簿（匣册 {影['编号']}）"
+        )
+    return 条

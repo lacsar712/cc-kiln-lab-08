@@ -32,7 +32,13 @@ def 列表() -> list[dict]:
     确保()
     conn = 连接()
     try:
-        rows = conn.execute("SELECT 键,值,说明 FROM 窑规 ORDER BY 键").fetchall()
+        # 正式簿只出正式行；快照版本随行，匣册不并入（分流禁合并）
+        rows = conn.execute(
+            "SELECT k.键 AS 键, k.值 AS 值, k.说明 AS 说明, "
+            "COALESCE(s.版本, 1) AS 版本, COALESCE(s.改者, '') AS 改者 "
+            "FROM 窑规 k LEFT JOIN 窑规快照 s ON s.键 = k.键 "
+            "ORDER BY k.键"
+        ).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()
@@ -64,6 +70,9 @@ def 浮值(键: str, 默认值: float = 0.0) -> float:
 
 def 改(键: str, 值: str) -> dict:
     确保()
+    # kiln-08：最低硬度同键并发会互盖，裸写口禁用，须走 硬度互斥.改硬度 版本坑
+    if 键 == "最低硬度":
+        raise ValueError("最低硬度须带快照版本走互斥写口，裸改禁用（防双改互盖）")
     conn = 连接()
     try:
         row = conn.execute("SELECT 键 FROM 窑规 WHERE 键=?", (键,)).fetchone()

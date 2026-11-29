@@ -46,10 +46,27 @@ async function boot() {
     el("label", {}, ["备注", el("input", { id: "备注" })]),
   ]);
   const box = el("div");
+  const 硬影卡 = el("div");
   async function reload() {
-    const rows = await api("/api/旁路");
+    const [rows, 硬影] = await Promise.all([api("/api/旁路"), api("/api/窑规/匣册")]);
     box.innerHTML="";
     box.append(table(["编号","入窑","原因","状态","入匣于"], rows.map((r)=>[r.编号,r.入窑编号,r.原因,chip(r.状态),r.入匣于])));
+    // 改硬匣册：硬度争用败改影独立账册，与实物旁路匣分流，禁合并
+    硬影卡.innerHTML = "";
+    硬影卡.append(el("h3", { text: "改硬匣册 · 硬度争用败改影（旁路轨）" }));
+    if (!硬影.length) {
+      硬影卡.append(el("p", { className: "hint", text: "暂无败改影。" }));
+    } else {
+      硬影卡.append(table(
+        ["匣册编号","键","原值","求值","改者","状态","落库","时间"],
+        硬影.map((r)=>[
+          r.编号, r.键, r.原值, r.求值, r.改者 || "—",
+          el("span", { className: "chip bad", text: r.状态 }),
+          el("span", { className: "chip bad", text: r.落库 ? "是" : "否·未入正式簿" }),
+          r.发生于,
+        ]),
+      ));
+    }
   }
   app.innerHTML="";
   app.append(el("h2",{text:"裂窑旁路匣"}), form,
@@ -66,7 +83,9 @@ async function boot() {
         try{ await api("/api/夹具/色差旁路",{method:"POST",body:"{}"}); msg.className="okmsg"; msg.textContent="夹具旁路完成"; reload(); }
         catch(e){ msg.className="err"; msg.textContent=e.message; }
       }}),
-    ]), msg, box);
+    ]), msg, box,
+    el("p", { className: "hint", text: "上为实物裂窑旁路匣；下为硬度争用败改影匣册，两账分流、禁合并查询。" }),
+    硬影卡);
   await reload();
 }
 boot().catch((e)=>{document.getElementById("app").textContent=e.message;});

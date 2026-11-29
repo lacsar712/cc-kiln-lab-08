@@ -21,6 +21,7 @@ from app.services import 窑规 as 窑规服
 from app.services import 目录 as 目录服
 from app.services import 窑位 as 窑位服
 from app.services import 硬度尺 as 硬度尺服
+from app.services import 硬度互斥 as 互斥服
 from app.services import 报表 as 报表服
 
 静态目录 = Path(__file__).resolve().parent / "static"
@@ -309,10 +310,88 @@ def api_窑规改():
     if err:
         return err
     data = request.get_json(silent=True) or {}
+    键 = str(data.get("键") or "")
     try:
-        return jsonify(窑规服.改(str(data.get("键") or ""), str(data.get("值") or "")))
+        if 键 == 互斥服.硬度键:
+            # 硬度坑：无版本号的裸改一律拒，引去互斥写口
+            if "依据版本" not in data:
+                return jsonify({"错误": "最低硬度须带快照版本走互斥写口 /api/窑规/硬度"}), 400
+            return jsonify(
+                互斥服.改硬度(
+                    键,
+                    str(data.get("值") or ""),
+                    int(data.get("依据版本") or 0),
+                    改者=str(data.get("改者") or "窑长"),
+                )
+            )
+        return jsonify(窑规服.改(键, str(data.get("值") or "")))
+    except 互斥服.争用错误 as exc:
+        return jsonify(
+            {
+                "错误": str(exc),
+                "争用": True,
+                "匣册编号": exc.匣册编号,
+                "最新快照": 互斥服.读快照(键),
+            }
+        ), 409
     except ValueError as exc:
         return jsonify({"错误": str(exc)}), 400
+
+
+@app.post("/api/窑规/硬度")
+def api_窑规改硬度():
+    """写口甲：版本化 CAS 互斥坑。"""
+    err = _护()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(
+            互斥服.改硬度(
+                互斥服.硬度键,
+                str(data.get("值") or ""),
+                int(data.get("依据版本") or 0),
+                改者=str(data.get("改者") or "窑长"),
+            )
+        )
+    except 互斥服.争用错误 as exc:
+        return jsonify(
+            {
+                "错误": str(exc),
+                "争用": True,
+                "匣册编号": exc.匣册编号,
+                "最新快照": 互斥服.读快照(互斥服.硬度键),
+            }
+        ), 409
+    except ValueError as exc:
+        return jsonify({"错误": str(exc)}), 400
+
+
+@app.get("/api/窑规/争用痕")
+def api_争用痕():
+    """争用痕独立查询口（双写两轨之操作痕轨）。"""
+    err = _护()
+    if err:
+        return err
+    return jsonify(互斥服.争用痕())
+
+
+@app.get("/api/窑规/匣册")
+def api_改硬匣册():
+    """败改影匣钵旁路账册独立查询口，禁与正式列表合并。"""
+    err = _护()
+    if err:
+        return err
+    return jsonify(互斥服.匣册列表())
+
+
+@app.get("/api/说明败绩")
+def api_说明败绩():
+    """说明败绩区：如实落败，未入正式簿。"""
+    err = _护()
+    if err:
+        return err
+    return jsonify(说明服.败绩区())
 
 
 @app.post("/api/夹具/正常")
@@ -343,6 +422,15 @@ def api_夹具峰值():
     if err:
         return err
     return jsonify(夹具服.造峰值不足())
+
+
+@app.post("/api/夹具/硬度双改")
+def api_夹具硬度双改():
+    """夹具第四口：双会话抢改最低硬度，输出争用败绩。"""
+    err = _护()
+    if err:
+        return err
+    return jsonify(夹具服.造硬度双改())
 
 
 
